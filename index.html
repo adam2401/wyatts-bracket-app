@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Brackets">
-<title>Bracket Builder</title>
+<meta name="apple-mobile-web-app-title" content="Wyatt's Brackets">
+<title>Wyatt's Bracket App</title>
 <style>
 :root{--green:#1f6b4a;--green-d:#154d35;--ball:#d7e84a;--bg:#f2f5f1;--card:#fff;--line:#d5ddd6;--ink:#1c2620;--mute:#7a867e;--red:#b3402f}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 header{background:var(--green);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
 header h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header .ball{width:22px;height:22px;border-radius:50%;background:var(--ball);display:inline-block;vertical-align:-4px;margin-right:8px}
+h2.pt{margin:0 0 12px;font-size:24px}
 main{padding:16px;max-width:1400px;margin:0 auto}
 button{font:inherit;border:0;border-radius:12px;padding:12px 18px;background:#e3e9e4;color:var(--ink);min-height:46px;cursor:pointer}
 button:active{filter:brightness(.92)}
@@ -56,7 +57,7 @@ label{display:block;font-weight:600;margin:16px 0 6px}
 .wo{font-size:12px;color:var(--mute);font-weight:600}
 .tap{font-size:12px;color:var(--green);text-align:center;padding:2px 0 6px;font-weight:600}
 .overlay{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:16px;z-index:20;overflow:auto}
-.sheet{background:#fff;border-radius:18px;padding:20px;width:100%;max-width:460px;max-height:100%;overflow:auto}
+.overlay[data-a]{cursor:pointer}.sheet{cursor:auto;background:#fff;border-radius:18px;padding:20px;width:100%;max-width:460px;max-height:100%;overflow:auto}
 .sheet h2{margin:0 0 4px;font-size:15px;color:var(--green);text-transform:uppercase;letter-spacing:.06em}
 table.sets{width:100%;border-collapse:collapse;margin:10px 0}
 table.sets th{font-size:14px;text-align:center;padding:4px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -143,12 +144,12 @@ function parsePlayers(text) { return text.split('\n').map(s => s.trim()).filter(
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 /* ---------- views ---------- */
-function setHeader(title, back) {
+function setHeader(back) {
   $('#top').innerHTML = (back ? '<button class="ghost" data-a="home">‹ Back</button>' : '') +
-    '<h1>' + (back ? '' : '<span class="ball"></span>') + esc(title) + '</h1>';
+    '<h1><span class="ball"></span>Wyatt\'s Bracket App</h1>';
 }
 function homeHtml() {
-  setHeader('Bracket Builder');
+  setHeader(false);
   const items = db.brackets.map(b => {
     const bt = build(b);
     return `<div class="item" data-a="open" data-id="${b.id}"><div class="t"><b>${esc(b.name)}</b><span>${b.players.length} players · ${bt.done}/${bt.total} matches${bt.champion != null ? ' · 🏆 ' + esc(b.players[bt.champion]) : ''}</span></div><span>›</span></div>`;
@@ -160,16 +161,15 @@ function homeHtml() {
     '<p class="hint">Back up saves all your brackets to a file you can keep or move to another device.</p>';
 }
 function setupHtml() {
-  setHeader('New bracket', true);
+  setHeader(true);
   const s = view.setup, n = parsePlayers(s.text).length;
-  return `<div class="panel">
+  return `<h2 class="pt">New bracket</h2><div class="panel">
   <label style="margin-top:0">Bracket name</label>
   <input id="sName" value="${esc(s.name)}" autocomplete="off">
   <label>Players <span style="font-weight:400;color:var(--mute)">(one per line, best seed first)</span></label>
   <textarea id="sText" rows="10" placeholder="Alex&#10;Sam&#10;Jordan&#10;…">${esc(s.text)}</textarea>
   <div class="row" style="margin-top:8px"><span id="sCount" class="hint" style="margin:0;flex:1">${n} player${n === 1 ? '' : 's'}</span>
   <button class="sm" data-a="shuffle">🔀 Shuffle order</button></div>
-  <div class="row" style="margin-top:12px"><input id="sNum" type="number" inputmode="numeric" min="2" max="128" placeholder="How many?" style="width:130px"><button class="sm" data-a="fill">Fill “Player 1, 2, 3…”</button></div>
   <label>Match format</label>
   <div class="seg">${[[1, 'One set'], [3, 'Best of 3'], [5, 'Best of 5']].map(([v, l]) => `<button data-a="fmt" data-v="${v}" class="${s.sets === v ? 'on' : ''}">${l}</button>`).join('')}</div>
   <p class="hint">Top of the list = top seed. If the number of players isn’t a power of 2, the top seeds get byes (a free pass to the next round).</p>
@@ -185,11 +185,11 @@ function slotHtml(t, m, side) {
 }
 function bracketHtml() {
   const t = current(); if (!t) { view = { name: 'home' }; return homeHtml(); }
-  setHeader(t.name, true);
+  setHeader(true);
   const bt = build(t);
   const cols = bt.rounds.map((ms, r) => `<div class="round"><h3>${roundName(bt.R, r)}</h3><div class="matches">${ms.map(m =>
     `<div class="match ${m.ready ? 'click' : ''} ${m.winner != null ? 'done' : ''}" ${m.ready ? `data-a="match" data-key="${m.key}"` : ''}>${slotHtml(t, m, 0)}${slotHtml(t, m, 1)}</div>`).join('')}</div></div>`).join('');
-  return `<div class="bar">
+  return `<h2 class="pt">${esc(t.name)}</h2><div class="bar">
     <button class="sm" data-a="players">✏️ Names</button><button class="sm" data-a="reset">Reset scores</button><button class="sm danger" data-a="del">Delete</button>
     <span class="hint" style="margin:0 0 0 auto">${bt.done} of ${bt.total} matches played · tap a match to enter scores</span></div>
     ${bt.champion != null ? `<div class="champ">🏆 Champion: ${esc(t.players[bt.champion])}</div>` : ''}
@@ -267,7 +267,6 @@ const actions = {
   open(el) { view = { name: 'bracket', id: el.dataset.id }; render(); window.scrollTo(0, 0); },
   fmt(el) { view.setup.sets = +el.dataset.v; document.querySelectorAll('[data-a=fmt]').forEach(b => b.classList.toggle('on', b === el)); },
   shuffle() { const p = shuffle(parsePlayers(view.setup.text)); view.setup.text = p.join('\n'); $('#sText').value = view.setup.text; },
-  fill() { const n = Math.max(2, Math.min(128, parseInt($('#sNum').value, 10) || 0)); if (n < 2) return; view.setup.text = Array.from({ length: n }, (_, i) => 'Player ' + (i + 1)).join('\n'); render(); },
   create() {
     const p = parsePlayers(view.setup.text);
     if (p.length < 2) { alert('Add at least 2 players (one per line).'); return; }

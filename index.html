@@ -69,7 +69,8 @@ table.sets input{text-align:center;font-size:22px;padding:10px 0;width:100%}
 .warn{background:#fff3cd;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:15px}
 .pl{display:grid;grid-template-columns:34px 1fr;gap:8px;align-items:center;margin:6px 0}
 .pl span{color:var(--mute);text-align:right}
-/*x*/.numrow{display:flex;gap:10px;align-items:center;margin-top:18px}.numrow label{white-space:nowrap}.numrow input{width:110px;text-align:center}.match.empty{visibility:hidden}
+.seed.un{background:#cfd8d1;color:#5b6a60}.undiv{font-size:13px;font-weight:700;color:var(--mute);margin:14px 0 4px;text-transform:uppercase;letter-spacing:.05em}
+/*x*/.numrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}.numrow label{white-space:nowrap}.numrow input{width:110px;text-align:center}.match.empty{visibility:hidden}
 h2.pt+.panel{margin-top:0}
 .prow{display:grid;grid-template-columns:36px 1fr 44px;gap:8px;align-items:center;margin:7px 0}
 .seed{width:32px;height:32px;border-radius:50%;background:var(--green);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px}
@@ -115,8 +116,17 @@ function roundName(R, r) {
   const left = R - r; // 1 = final
   return left === 1 ? 'Final' : left === 2 ? 'Semifinals' : left === 3 ? 'Quarterfinals' : 'Round of ' + Math.pow(2, left);
 }
+function makeDraw(N, K) {
+  let P = 1; while (P < N) P *= 2;
+  const ord = seedOrder(P), un = shuffle(Array.from({ length: Math.max(0, N - K) }, (_, i) => K + i));
+  return ord.map(sd => sd <= K ? sd - 1 : sd <= N ? un.pop() : null);
+}
 function firstRound(t, P) {
   const Q = P / 2;
+  if (t.mode !== 'pairs' && t.draw) {
+    const sl = x => x == null ? { bye: true } : { p: x };
+    return Array.from({ length: Q }, (_, i) => [sl(t.draw[2 * i]), sl(t.draw[2 * i + 1])]);
+  }
   if (t.mode === 'pairs') {
     const ord = seedOrder(Q), empty = new Set();
     ord.forEach((sd, pos) => { if (sd > t.pairs.length) empty.add(pos); });
@@ -162,6 +172,7 @@ function build(t) {
 
 /* ---------- state ---------- */
 let view = { name: 'home' }, lastView = '', cur = null;
+const isSeeded = (t, p) => t.mode !== 'pairs' && (t.seeded == null || p < t.seeded);
 const current = () => db.brackets.find(b => b.id === view.id);
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function parsePlayers(text) { return text.split('\n').map(s => s.trim()).filter(Boolean); }
@@ -185,6 +196,25 @@ function homeHtml() {
     '<p class="hint">Back up saves all your brackets to a file you can keep or move to another device.</p>';
 }
 const PH_SEED = ['Wyatt', 'Oliver', 'Adam'];
+const TENNIS_NAMES = ["Roger Federer", "Rafael Nadal", "Novak Djokovic", "Andy Murray", "Pete Sampras", "Andre Agassi", "Jannik Sinner", "Carlos Alcaraz", "Daniil Medvedev", "Alexander Zverev", "Stefanos Tsitsipas", "Casper Ruud", "Taylor Fritz", "Frances Tiafoe", "Ben Shelton", "Tommy Paul", "Holger Rune", "Alex de Minaur", "Andrey Rublev", "Grigor Dimitrov", "Stan Wawrinka", "Marin Cilic", "Juan Martin del Potro", "Lleyton Hewitt", "Jim Courier", "Boris Becker", "Stefan Edberg", "John McEnroe", "Bjorn Borg", "Jimmy Connors", "Ivan Lendl", "Arthur Ashe", "Rod Laver", "Goran Ivanisevic", "Patrick Rafter", "Gustavo Kuerten", "Marat Safin", "Andy Roddick", "Jo-Wilfried Tsonga", "Gael Monfils", "Nick Kyrgios", "Felix Auger-Aliassime", "Denis Shapovalov", "Hubert Hurkacz", "Karen Khachanov", "Lorenzo Musetti", "Serena Williams", "Venus Williams", "Steffi Graf", "Martina Navratilova", "Chris Evert", "Monica Seles", "Martina Hingis", "Justine Henin", "Kim Clijsters", "Maria Sharapova", "Naomi Osaka", "Iga Swiatek", "Aryna Sabalenka", "Coco Gauff", "Jessica Pegula", "Elena Rybakina", "Ons Jabeur", "Emma Raducanu", "Ashleigh Barty", "Simona Halep", "Caroline Wozniacki", "Angelique Kerber", "Victoria Azarenka", "Garbine Muguruza", "Madison Keys", "Jelena Ostapenko", "Barbora Krejcikova", "Marketa Vondrousova", "Billie Jean King", "Evonne Goolagong", "Li Na", "Amelie Mauresmo", "Lindsay Davenport", "Jennifer Capriati", "Arantxa Sanchez Vicario", "Gabriela Sabatini"];
+function resizeSetup(u, n) {
+  u.num = n;
+  if (u.mode === 'seed') {
+    while (u.seeds.length < n) u.seeds.push('');
+    while (u.seeds.length > n && !u.seeds[u.seeds.length - 1].trim()) u.seeds.pop();
+  } else {
+    const m = Math.ceil(n / 2);
+    while (u.pairs.length < m) u.pairs.push(['', '']);
+    while (u.pairs.length > m && !u.pairs[u.pairs.length - 1][0].trim() && !u.pairs[u.pairs.length - 1][1].trim()) u.pairs.pop();
+  }
+}
+function seedK(u) { const n = u.seeds.length, v = u.seedCount; return v == null || v === '' ? n : Math.max(0, Math.min(parseInt(v, 10) || 0, n)); }
+function seedRowsHtml(u) {
+  const K = seedK(u);
+  return u.seeds.map((v, i) => `${i === K && K < u.seeds.length ? '<div class="undiv">Unseeded — placed by random draw</div>' : ''}<div class="prow"><span class="seed ${i < K ? '' : 'un'}">${i < K ? i + 1 : '–'}</span>
+      <input data-sd="${i}" value="${esc(v)}" placeholder="${i < 3 ? PH_SEED[i] : 'Player name'}" autocomplete="off" autocapitalize="words" enterkeyhint="next">
+      <button class="x" data-a="rmSeed" data-i="${i}" aria-label="Remove">✕</button></div>`).join('');
+}
 function setupCount() {
   const u = view.setup;
   if (u.mode === 'seed') { const n = u.seeds.filter(x => x.trim()).length; return n + ' player' + (n === 1 ? '' : 's'); }
@@ -196,13 +226,14 @@ function setupHtml() {
   const u = view.setup;
   let body;
   if (u.mode === 'seed') {
-    body = `<label>Players <span style="font-weight:400;color:var(--mute)">(best player first)</span></label>
-    ${u.seeds.map((v, i) => `<div class="prow"><span class="seed">${i + 1}</span>
-      <input data-sd="${i}" value="${esc(v)}" placeholder="${i < 3 ? PH_SEED[i] : 'Player name'}" autocomplete="off" autocapitalize="words" enterkeyhint="next">
-      <button class="x" data-a="rmSeed" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}
+    body = `<div class="numrow"><label for="sSeeded" style="margin:0">Seeded players</label>
+      <input id="sSeeded" type="number" inputmode="numeric" min="0" max="128" placeholder="All" value="${esc(u.seedCount == null ? '' : u.seedCount)}"></div>
+    <p class="hint" style="margin-top:6px">How many players get seeds. Leave blank to seed everyone. Example: 8 in a 32-player bracket means only the top 8 are seeded and everyone else is drawn randomly.</p>
+    <label>Players <span style="font-weight:400;color:var(--mute)">(seeded players first, best seed on top)</span></label>
+    <div id="seedRows">${seedRowsHtml(u)}</div>
     <div class="row" style="margin-top:10px"><button class="sm" data-a="addSeed">+ Add player</button><button class="sm" data-a="shuffle">🔀 Shuffle order</button>
     <span id="sCount" class="hint" style="margin:0 0 0 auto">${setupCount()}</span></div>
-    <p class="hint">The number is the seed. Seed 1 is the top seed. If the player count isn’t a power of 2, the top seeds get byes (a free pass to the next round). Tip: you can paste a list of names, one per line.</p>`;
+    <p class="hint">The number is the seed (1 = top seed). Unseeded players are drawn randomly into the remaining spots when you create the bracket. If the player count isn’t a power of 2, the top seeds get byes (a free pass to the next round). Tip: you can paste a list of names, one per line.</p>`;
   } else {
     body = `<label>Matches <span style="font-weight:400;color:var(--mute)">(first-round matchups, top to bottom)</span></label>
     ${u.pairs.map((p, i) => `<div class="mlabel">Match ${i + 1}</div><div class="mrow">
@@ -221,8 +252,8 @@ function setupHtml() {
   <div class="seg">${[['seed', 'By seed'], ['pairs', 'Match pairs']].map(([v, l]) => `<button data-a="mode" data-v="${v}" class="${u.mode === v ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="numrow"><label for="sNum" style="margin:0">Number of players</label>
     <input id="sNum" type="number" inputmode="numeric" min="2" max="128" placeholder="e.g. 16" value="${u.num || ''}" enterkeyhint="done">
-    <button class="sm" data-a="setCount">Set</button></div>
-  <p class="hint" style="margin-top:6px">Type how many players, tap Set, and that many empty rows appear. Names you already typed are kept.</p>
+    <button class="sm" data-a="setCount">Set</button><button class="sm" data-a="fillNames">🎾 Fill names</button></div>
+  <p class="hint" style="margin-top:6px">Type how many players and tap Set to get that many empty rows. “Fill names” adds random tennis-star names to the empty rows (handy for testing). Names you already typed are kept.</p>
   ${body}
   <label>Match format</label>
   <div class="seg">${[[1, 'One set'], [3, 'Best of 3'], [5, 'Best of 5']].map(([v, l]) => `<button data-a="fmt" data-v="${v}" class="${u.sets === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -234,7 +265,7 @@ function slotHtml(t, m, side) {
   if (s.p != null && m.winner === s.p && !(m.a.bye || m.b.bye)) cls += ' w';
   const games = m.sets.map(x => `<span class="g ${x[side] > x[1 - side] ? 'gw' : ''}">${x[side]}</span>`).join('');
   const wo = m.wo && m.winner === s.p ? '<span class="wo">W/O</span>' : '';
-  const sd = t.mode !== 'pairs' && s.p != null ? `<span class="sd">${s.p + 1}</span>` : '';
+  const sd = s.p != null && isSeeded(t, s.p) ? `<span class="sd">${s.p + 1}</span>` : '';
   return `<div class="slot ${cls}">${sd}<span class="n">${name}</span>${games}${wo}</div>`;
 }
 function bracketHtml() {
@@ -311,7 +342,7 @@ function playersModal() {
   const t = current();
   $('#modal').innerHTML = `<div class="overlay"><div class="sheet"><h2>Edit names</h2>
   <p class="hint" style="margin-top:0">Fix spelling here. This doesn’t change the bracket or any scores.</p>
-  ${t.players.map((p, i) => `<div class="pl"><span>${t.mode === 'pairs' ? '' : i + 1}</span><input data-pl="${i}" value="${esc(p)}"></div>`).join('')}
+  ${t.players.map((p, i) => `<div class="pl"><span>${isSeeded(t, i) ? i + 1 : ''}</span><input data-pl="${i}" value="${esc(p)}"></div>`).join('')}
   <button class="primary" data-a="closeModal" style="width:100%;margin-top:12px">Done</button></div></div>`;
 }
 
@@ -325,28 +356,41 @@ const actions = {
   setCount() {
     const u = view.setup, n = Math.max(2, Math.min(128, parseInt($('#sNum').value, 10) || 0));
     if (!parseInt($('#sNum').value, 10)) { $('#sNum').focus(); return; }
-    u.num = n;
-    if (u.mode === 'seed') {
-      while (u.seeds.length < n) u.seeds.push('');
-      while (u.seeds.length > n && !u.seeds[u.seeds.length - 1].trim()) u.seeds.pop();
-      const f = u.seeds.findIndex(x => !x.trim()); view.focus = f >= 0 ? `[data-sd="${f}"]` : null;
-    } else {
-      const m = Math.ceil(n / 2);
-      while (u.pairs.length < m) u.pairs.push(['', '']);
-      while (u.pairs.length > m && !u.pairs[u.pairs.length - 1][0].trim() && !u.pairs[u.pairs.length - 1][1].trim()) u.pairs.pop();
-      const f = u.pairs.findIndex(p => !p[0].trim() || !p[1].trim());
-      view.focus = f >= 0 ? `[data-pr="${f}"][data-ps="${u.pairs[f][0].trim() ? 1 : 0}"]` : null;
-    }
+    resizeSetup(u, n);
+    if (u.mode === 'seed') { const f = u.seeds.findIndex(x => !x.trim()); view.focus = f >= 0 ? `[data-sd="${f}"]` : null; }
+    else { const f = u.pairs.findIndex(p => !p[0].trim() || !p[1].trim()); view.focus = f >= 0 ? `[data-pr="${f}"][data-ps="${u.pairs[f][0].trim() ? 1 : 0}"]` : null; }
+    render();
+  },
+  fillNames() {
+    const u = view.setup, typed = parseInt($('#sNum').value, 10);
+    if (typed >= 2) resizeSetup(u, Math.min(128, typed));
+    const used = new Set(), cells = [];
+    if (u.mode === 'seed') u.seeds.forEach((v, i) => { if (v.trim()) used.add(v.trim().toLowerCase()); else cells.push(n => u.seeds[i] = n); });
+    else u.pairs.forEach(p => [0, 1].forEach(k => { if (p[k].trim()) used.add(p[k].trim().toLowerCase()); else cells.push(n => p[k] = n); }));
+    // with an odd player count the last pair keeps its second slot empty (that player gets a bye)
+    const want = typed >= 2 ? Math.min(128, typed) : null;
+    let take = cells.length;
+    if (want) take = Math.max(0, Math.min(cells.length, want - used.size));
+    const pool = shuffle(TENNIS_NAMES.filter(n => !used.has(n.toLowerCase())));
+    cells.slice(0, take).forEach((set, i) => set(pool[i] || 'Player ' + (i + 1 + used.size)));
     render();
   },
   addSeed() { view.setup.seeds.push(''); view.focus = `[data-sd="${view.setup.seeds.length - 1}"]`; render(); },
   rmSeed(el) { const u = view.setup; u.seeds.splice(+el.dataset.i, 1); if (!u.seeds.length) u.seeds.push(''); render(); },
   addPair() { view.setup.pairs.push(['', '']); view.focus = `[data-pr="${view.setup.pairs.length - 1}"][data-ps="0"]`; render(); },
   rmPair(el) { const u = view.setup; u.pairs.splice(+el.dataset.i, 1); if (!u.pairs.length) u.pairs.push(['', '']); render(); },
-  shuffle() { const u = view.setup; u.seeds = shuffle(u.seeds.map(x => x.trim()).filter(Boolean)); if (!u.seeds.length) u.seeds = ['']; render(); },
+  shuffle() {
+    const u = view.setup, K = (u.seedCount == null || u.seedCount === '') ? 0 : seedK(u);
+    u.seeds = u.seeds.slice(0, K).concat(shuffle(u.seeds.slice(K).filter(x => x.trim()))); if (!u.seeds.length) u.seeds = [''];
+    render();
+  },
   create() {
     const u = view.setup, t = { id: uid(), name: u.name.trim() || 'Bracket', sets: u.sets, mode: u.mode, players: [], results: {}, created: Date.now() };
-    if (u.mode === 'seed') t.players = u.seeds.map(x => x.trim()).filter(Boolean);
+    if (u.mode === 'seed') {
+      t.players = u.seeds.map(x => x.trim()).filter(Boolean);
+      const raw = $('#sSeeded') ? $('#sSeeded').value : u.seedCount;
+      t.seeded = raw === '' || raw == null ? t.players.length : Math.max(0, Math.min(parseInt(raw, 10) || 0, t.players.length));
+    }
     else {
       t.pairs = [];
       u.pairs.forEach(p => {
@@ -356,6 +400,7 @@ const actions = {
     }
     if (t.players.length < 2) { alert('Add at least 2 players.'); return; }
     if (t.players.length > 128) { alert('Maximum is 128 players.'); return; }
+    if (u.mode === 'seed') t.draw = makeDraw(t.players.length, t.seeded);
     db.brackets.unshift(t); save(); view = { name: 'bracket', id: t.id }; render(); window.scrollTo(0, 0);
   },
   match(el) { openMatch(el.dataset.key); },
@@ -382,6 +427,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'sName') view.setup.name = t.value;
   else if (t.id === 'sNum') view.setup.num = t.value;
+  else if (t.id === 'sSeeded') { view.setup.seedCount = t.value; $('#seedRows').innerHTML = seedRowsHtml(view.setup); }
   else if (t.dataset.sd != null) { view.setup.seeds[+t.dataset.sd] = t.value; $('#sCount').textContent = setupCount(); }
   else if (t.dataset.pr != null) { view.setup.pairs[+t.dataset.pr][+t.dataset.ps] = t.value; $('#sCount').textContent = setupCount(); }
   else if (t.dataset.set != null && cur) {

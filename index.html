@@ -69,7 +69,7 @@ table.sets input{text-align:center;font-size:22px;padding:10px 0;width:100%}
 .warn{background:#fff3cd;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:15px}
 .pl{display:grid;grid-template-columns:34px 1fr;gap:8px;align-items:center;margin:6px 0}
 .pl span{color:var(--mute);text-align:right}
-/*x*/.match.empty{visibility:hidden}
+/*x*/.numrow{display:flex;gap:10px;align-items:center;margin-top:18px}.numrow label{white-space:nowrap}.numrow input{width:110px;text-align:center}.match.empty{visibility:hidden}
 h2.pt+.panel{margin-top:0}
 .prow{display:grid;grid-template-columns:36px 1fr 44px;gap:8px;align-items:center;margin:7px 0}
 .seed{width:32px;height:32px;border-radius:50%;background:var(--green);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px}
@@ -219,6 +219,10 @@ function setupHtml() {
   <input id="sName" value="${esc(u.name)}" autocomplete="off">
   <label>How do you want to enter players?</label>
   <div class="seg">${[['seed', 'By seed'], ['pairs', 'Match pairs']].map(([v, l]) => `<button data-a="mode" data-v="${v}" class="${u.mode === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <div class="numrow"><label for="sNum" style="margin:0">Number of players</label>
+    <input id="sNum" type="number" inputmode="numeric" min="2" max="128" placeholder="e.g. 16" value="${u.num || ''}" enterkeyhint="done">
+    <button class="sm" data-a="setCount">Set</button></div>
+  <p class="hint" style="margin-top:6px">Type how many players, tap Set, and that many empty rows appear. Names you already typed are kept.</p>
   ${body}
   <label>Match format</label>
   <div class="seg">${[[1, 'One set'], [3, 'Best of 3'], [5, 'Best of 5']].map(([v, l]) => `<button data-a="fmt" data-v="${v}" class="${u.sets === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -318,6 +322,23 @@ const actions = {
   open(el) { view = { name: 'bracket', id: el.dataset.id }; render(); window.scrollTo(0, 0); },
   mode(el) { view.setup.mode = el.dataset.v; render(); },
   fmt(el) { view.setup.sets = +el.dataset.v; document.querySelectorAll('[data-a=fmt]').forEach(b => b.classList.toggle('on', b === el)); },
+  setCount() {
+    const u = view.setup, n = Math.max(2, Math.min(128, parseInt($('#sNum').value, 10) || 0));
+    if (!parseInt($('#sNum').value, 10)) { $('#sNum').focus(); return; }
+    u.num = n;
+    if (u.mode === 'seed') {
+      while (u.seeds.length < n) u.seeds.push('');
+      while (u.seeds.length > n && !u.seeds[u.seeds.length - 1].trim()) u.seeds.pop();
+      const f = u.seeds.findIndex(x => !x.trim()); view.focus = f >= 0 ? `[data-sd="${f}"]` : null;
+    } else {
+      const m = Math.ceil(n / 2);
+      while (u.pairs.length < m) u.pairs.push(['', '']);
+      while (u.pairs.length > m && !u.pairs[u.pairs.length - 1][0].trim() && !u.pairs[u.pairs.length - 1][1].trim()) u.pairs.pop();
+      const f = u.pairs.findIndex(p => !p[0].trim() || !p[1].trim());
+      view.focus = f >= 0 ? `[data-pr="${f}"][data-ps="${u.pairs[f][0].trim() ? 1 : 0}"]` : null;
+    }
+    render();
+  },
   addSeed() { view.setup.seeds.push(''); view.focus = `[data-sd="${view.setup.seeds.length - 1}"]`; render(); },
   rmSeed(el) { const u = view.setup; u.seeds.splice(+el.dataset.i, 1); if (!u.seeds.length) u.seeds.push(''); render(); },
   addPair() { view.setup.pairs.push(['', '']); view.focus = `[data-pr="${view.setup.pairs.length - 1}"][data-ps="0"]`; render(); },
@@ -360,6 +381,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'sName') view.setup.name = t.value;
+  else if (t.id === 'sNum') view.setup.num = t.value;
   else if (t.dataset.sd != null) { view.setup.seeds[+t.dataset.sd] = t.value; $('#sCount').textContent = setupCount(); }
   else if (t.dataset.pr != null) { view.setup.pairs[+t.dataset.pr][+t.dataset.ps] = t.value; $('#sCount').textContent = setupCount(); }
   else if (t.dataset.set != null && cur) {
@@ -372,6 +394,7 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || !view.setup) return;
   const t = e.target, u = view.setup;
+  if (t.id === 'sNum') { e.preventDefault(); actions.setCount(); return; }
   if (t.dataset.sd != null) {
     e.preventDefault(); const i = +t.dataset.sd;
     if (i === u.seeds.length - 1) { u.seeds.push(''); view.focus = `[data-sd="${i + 1}"]`; render(); }

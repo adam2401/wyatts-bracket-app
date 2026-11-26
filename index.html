@@ -69,6 +69,15 @@ table.sets input{text-align:center;font-size:22px;padding:10px 0;width:100%}
 .warn{background:#fff3cd;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:15px}
 .pl{display:grid;grid-template-columns:34px 1fr;gap:8px;align-items:center;margin:6px 0}
 .pl span{color:var(--mute);text-align:right}
+/*x*/.match.empty{visibility:hidden}
+h2.pt+.panel{margin-top:0}
+.prow{display:grid;grid-template-columns:36px 1fr 44px;gap:8px;align-items:center;margin:7px 0}
+.seed{width:32px;height:32px;border-radius:50%;background:var(--green);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px}
+.mlabel{font-size:13px;font-weight:700;color:var(--green);margin:12px 0 4px;text-transform:uppercase;letter-spacing:.05em}
+.mrow{display:grid;grid-template-columns:1fr auto 1fr 44px;gap:8px;align-items:center}
+.vs{color:var(--mute);font-size:14px}
+button.x{padding:0;min-height:44px;width:44px;background:#f3f5f3;color:var(--mute)}
+.sd{flex:0 0 auto;width:20px;height:20px;border-radius:50%;background:#e3e9e4;color:#4b5a51;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
 @media print{header,.bar,.tap,button{display:none!important}}
 </style>
 </head>
@@ -106,16 +115,31 @@ function roundName(R, r) {
   const left = R - r; // 1 = final
   return left === 1 ? 'Final' : left === 2 ? 'Semifinals' : left === 3 ? 'Quarterfinals' : 'Round of ' + Math.pow(2, left);
 }
+function firstRound(t, P) {
+  const Q = P / 2;
+  if (t.mode === 'pairs') {
+    const ord = seedOrder(Q), empty = new Set();
+    ord.forEach((sd, pos) => { if (sd > t.pairs.length) empty.add(pos); });
+    let k = 0;
+    return Array.from({ length: Q }, (_, pos) => {
+      if (empty.has(pos)) return [{ bye: true }, { bye: true }];
+      const pr = t.pairs[k++]; return [{ p: pr[0] }, pr[1] == null ? { bye: true } : { p: pr[1] }];
+    });
+  }
+  const N = t.players.length, ord = seedOrder(P), fs = sd => sd <= N ? { p: sd - 1 } : { bye: true };
+  return Array.from({ length: Q }, (_, i) => [fs(ord[2 * i]), fs(ord[2 * i + 1])]);
+}
 function build(t) {
-  const N = t.players.length; let P = 1; while (P < N) P *= 2;
-  const R = Math.log2(P), ord = seedOrder(P), nd = setsNeeded(t), rounds = [];
-  const fromSeed = s => s <= N ? { p: s - 1 } : { bye: true };
-  const fromMatch = m => m.winner != null ? { p: m.winner } : { tbd: true };
+  let P;
+  if (t.mode === 'pairs') { let Q = 1; while (Q < t.pairs.length) Q *= 2; P = Q * 2; }
+  else { const N = t.players.length; P = 1; while (P < N) P *= 2; }
+  const R = Math.log2(P), nd = setsNeeded(t), rounds = [], fr = firstRound(t, P);
+  const fromMatch = m => m.winner != null ? { p: m.winner } : (m.a.bye && m.b.bye) ? { bye: true } : { tbd: true };
   for (let r = 0; r < R; r++) {
     const ms = [];
     for (let i = 0; i < P / Math.pow(2, r + 1); i++) {
-      const a = r === 0 ? fromSeed(ord[2 * i]) : fromMatch(rounds[r - 1][2 * i]);
-      const b = r === 0 ? fromSeed(ord[2 * i + 1]) : fromMatch(rounds[r - 1][2 * i + 1]);
+      const a = r === 0 ? fr[i][0] : fromMatch(rounds[r - 1][2 * i]);
+      const b = r === 0 ? fr[i][1] : fromMatch(rounds[r - 1][2 * i + 1]);
       const m = { key: r + '-' + i, r, i, a, b, winner: null, sets: [], wo: false, ready: false };
       if (a.bye || b.bye) { m.winner = a.p != null ? a.p : b.p != null ? b.p : null; }
       else if (a.p != null && b.p != null) {
@@ -160,20 +184,45 @@ function homeHtml() {
     '<div class="row" style="margin-top:28px"><button class="sm" data-a="export">Back up</button><button class="sm" data-a="import">Restore backup</button></div>' +
     '<p class="hint">Back up saves all your brackets to a file you can keep or move to another device.</p>';
 }
+const PH_SEED = ['Wyatt', 'Oliver', 'Adam'];
+function setupCount() {
+  const u = view.setup;
+  if (u.mode === 'seed') { const n = u.seeds.filter(x => x.trim()).length; return n + ' player' + (n === 1 ? '' : 's'); }
+  let m = 0, n = 0; u.pairs.forEach(p => { const c = (p[0].trim() ? 1 : 0) + (p[1].trim() ? 1 : 0); if (c) { m++; n += c; } });
+  return m + ' match' + (m === 1 ? '' : 'es') + ' · ' + n + ' player' + (n === 1 ? '' : 's');
+}
 function setupHtml() {
   setHeader(true);
-  const s = view.setup, n = parsePlayers(s.text).length;
+  const u = view.setup;
+  let body;
+  if (u.mode === 'seed') {
+    body = `<label>Players <span style="font-weight:400;color:var(--mute)">(best player first)</span></label>
+    ${u.seeds.map((v, i) => `<div class="prow"><span class="seed">${i + 1}</span>
+      <input data-sd="${i}" value="${esc(v)}" placeholder="${i < 3 ? PH_SEED[i] : 'Player name'}" autocomplete="off" autocapitalize="words" enterkeyhint="next">
+      <button class="x" data-a="rmSeed" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}
+    <div class="row" style="margin-top:10px"><button class="sm" data-a="addSeed">+ Add player</button><button class="sm" data-a="shuffle">🔀 Shuffle order</button>
+    <span id="sCount" class="hint" style="margin:0 0 0 auto">${setupCount()}</span></div>
+    <p class="hint">The number is the seed. Seed 1 is the top seed. If the player count isn’t a power of 2, the top seeds get byes (a free pass to the next round). Tip: you can paste a list of names, one per line.</p>`;
+  } else {
+    body = `<label>Matches <span style="font-weight:400;color:var(--mute)">(first-round matchups, top to bottom)</span></label>
+    ${u.pairs.map((p, i) => `<div class="mlabel">Match ${i + 1}</div><div class="mrow">
+      <input data-pr="${i}" data-ps="0" value="${esc(p[0])}" placeholder="${i === 0 ? 'Wyatt' : i === 1 ? 'Adam' : 'Player name'}" autocomplete="off" autocapitalize="words" enterkeyhint="next">
+      <span class="vs">vs</span>
+      <input data-pr="${i}" data-ps="1" value="${esc(p[1])}" placeholder="${i === 0 ? 'Oliver' : 'Player name'}" autocomplete="off" autocapitalize="words" enterkeyhint="next">
+      <button class="x" data-a="rmPair" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}
+    <div class="row" style="margin-top:10px"><button class="sm" data-a="addPair">+ Add match</button>
+    <span id="sCount" class="hint" style="margin:0 0 0 auto">${setupCount()}</span></div>
+    <p class="hint">Enter the two players for each first-round match. Leave the second name empty to give that player a bye. The winners are then matched up in the order shown.</p>`;
+  }
   return `<h2 class="pt">New bracket</h2><div class="panel">
   <label style="margin-top:0">Bracket name</label>
-  <input id="sName" value="${esc(s.name)}" autocomplete="off">
-  <label>Players <span style="font-weight:400;color:var(--mute)">(one per line, best seed first)</span></label>
-  <textarea id="sText" rows="10" placeholder="Alex&#10;Sam&#10;Jordan&#10;…">${esc(s.text)}</textarea>
-  <div class="row" style="margin-top:8px"><span id="sCount" class="hint" style="margin:0;flex:1">${n} player${n === 1 ? '' : 's'}</span>
-  <button class="sm" data-a="shuffle">🔀 Shuffle order</button></div>
+  <input id="sName" value="${esc(u.name)}" autocomplete="off">
+  <label>How do you want to enter players?</label>
+  <div class="seg">${[['seed', 'By seed'], ['pairs', 'Match pairs']].map(([v, l]) => `<button data-a="mode" data-v="${v}" class="${u.mode === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+  ${body}
   <label>Match format</label>
-  <div class="seg">${[[1, 'One set'], [3, 'Best of 3'], [5, 'Best of 5']].map(([v, l]) => `<button data-a="fmt" data-v="${v}" class="${s.sets === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-  <p class="hint">Top of the list = top seed. If the number of players isn’t a power of 2, the top seeds get byes (a free pass to the next round).</p>
-  <button class="primary" data-a="create" style="width:100%;margin-top:14px;font-size:19px;padding:14px">Create bracket</button></div>`;
+  <div class="seg">${[[1, 'One set'], [3, 'Best of 3'], [5, 'Best of 5']].map(([v, l]) => `<button data-a="fmt" data-v="${v}" class="${u.sets === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+  <button class="primary" data-a="create" style="width:100%;margin-top:18px;font-size:19px;padding:14px">Create bracket</button></div>`;
 }
 function slotHtml(t, m, side) {
   const s = side ? m.b : m.a; let name, cls = '';
@@ -181,14 +230,15 @@ function slotHtml(t, m, side) {
   if (s.p != null && m.winner === s.p && !(m.a.bye || m.b.bye)) cls += ' w';
   const games = m.sets.map(x => `<span class="g ${x[side] > x[1 - side] ? 'gw' : ''}">${x[side]}</span>`).join('');
   const wo = m.wo && m.winner === s.p ? '<span class="wo">W/O</span>' : '';
-  return `<div class="slot ${cls}"><span class="n">${name}</span>${games}${wo}</div>`;
+  const sd = t.mode !== 'pairs' && s.p != null ? `<span class="sd">${s.p + 1}</span>` : '';
+  return `<div class="slot ${cls}">${sd}<span class="n">${name}</span>${games}${wo}</div>`;
 }
 function bracketHtml() {
   const t = current(); if (!t) { view = { name: 'home' }; return homeHtml(); }
   setHeader(true);
   const bt = build(t);
   const cols = bt.rounds.map((ms, r) => `<div class="round"><h3>${roundName(bt.R, r)}</h3><div class="matches">${ms.map(m =>
-    `<div class="match ${m.ready ? 'click' : ''} ${m.winner != null ? 'done' : ''}" ${m.ready ? `data-a="match" data-key="${m.key}"` : ''}>${slotHtml(t, m, 0)}${slotHtml(t, m, 1)}</div>`).join('')}</div></div>`).join('');
+    `<div class="match ${m.ready ? 'click' : ''} ${m.winner != null ? 'done' : ''} ${m.a.bye && m.b.bye ? 'empty' : ''}" ${m.ready ? `data-a="match" data-key="${m.key}"` : ''}>${slotHtml(t, m, 0)}${slotHtml(t, m, 1)}</div>`).join('')}</div></div>`).join('');
   return `<h2 class="pt">${esc(t.name)}</h2><div class="bar">
     <button class="sm" data-a="players">✏️ Names</button><button class="sm" data-a="reset">Reset scores</button><button class="sm danger" data-a="del">Delete</button>
     <span class="hint" style="margin:0 0 0 auto">${bt.done} of ${bt.total} matches played · tap a match to enter scores</span></div>
@@ -201,6 +251,7 @@ function render() {
   const nb = $('.bracket'); if (nb && lastView === 'bracket') nb.scrollLeft = sl;
   if (lastView === view.name) window.scrollTo(0, sy);
   lastView = view.name;
+  if (view.focus) { const f = document.querySelector(view.focus); view.focus = null; if (f) f.focus(); }
 }
 
 /* ---------- match modal ---------- */
@@ -256,22 +307,34 @@ function playersModal() {
   const t = current();
   $('#modal').innerHTML = `<div class="overlay"><div class="sheet"><h2>Edit names</h2>
   <p class="hint" style="margin-top:0">Fix spelling here. This doesn’t change the bracket or any scores.</p>
-  ${t.players.map((p, i) => `<div class="pl"><span>${i + 1}</span><input data-pl="${i}" value="${esc(p)}"></div>`).join('')}
+  ${t.players.map((p, i) => `<div class="pl"><span>${t.mode === 'pairs' ? '' : i + 1}</span><input data-pl="${i}" value="${esc(p)}"></div>`).join('')}
   <button class="primary" data-a="closeModal" style="width:100%;margin-top:12px">Done</button></div></div>`;
 }
 
 /* ---------- actions ---------- */
 const actions = {
   home() { view = { name: 'home' }; render(); },
-  new() { view = { name: 'setup', setup: { name: 'Tournament ' + new Date().toLocaleDateString(), text: '', sets: 3 } }; render(); },
+  new() { view = { name: 'setup', setup: { name: 'Tournament ' + new Date().toLocaleDateString(), mode: 'seed', sets: 3, seeds: ['', '', '', ''], pairs: [['', ''], ['', '']] } }; render(); },
   open(el) { view = { name: 'bracket', id: el.dataset.id }; render(); window.scrollTo(0, 0); },
+  mode(el) { view.setup.mode = el.dataset.v; render(); },
   fmt(el) { view.setup.sets = +el.dataset.v; document.querySelectorAll('[data-a=fmt]').forEach(b => b.classList.toggle('on', b === el)); },
-  shuffle() { const p = shuffle(parsePlayers(view.setup.text)); view.setup.text = p.join('\n'); $('#sText').value = view.setup.text; },
+  addSeed() { view.setup.seeds.push(''); view.focus = `[data-sd="${view.setup.seeds.length - 1}"]`; render(); },
+  rmSeed(el) { const u = view.setup; u.seeds.splice(+el.dataset.i, 1); if (!u.seeds.length) u.seeds.push(''); render(); },
+  addPair() { view.setup.pairs.push(['', '']); view.focus = `[data-pr="${view.setup.pairs.length - 1}"][data-ps="0"]`; render(); },
+  rmPair(el) { const u = view.setup; u.pairs.splice(+el.dataset.i, 1); if (!u.pairs.length) u.pairs.push(['', '']); render(); },
+  shuffle() { const u = view.setup; u.seeds = shuffle(u.seeds.map(x => x.trim()).filter(Boolean)); if (!u.seeds.length) u.seeds = ['']; render(); },
   create() {
-    const p = parsePlayers(view.setup.text);
-    if (p.length < 2) { alert('Add at least 2 players (one per line).'); return; }
-    if (p.length > 128) { alert('Maximum is 128 players.'); return; }
-    const t = { id: uid(), name: view.setup.name.trim() || 'Bracket', sets: view.setup.sets, players: p, results: {}, created: Date.now() };
+    const u = view.setup, t = { id: uid(), name: u.name.trim() || 'Bracket', sets: u.sets, mode: u.mode, players: [], results: {}, created: Date.now() };
+    if (u.mode === 'seed') t.players = u.seeds.map(x => x.trim()).filter(Boolean);
+    else {
+      t.pairs = [];
+      u.pairs.forEach(p => {
+        let x = p[0].trim(), y = p[1].trim(); if (!x && !y) return; if (!x) { x = y; y = ''; }
+        const ia = t.players.push(x) - 1, ib = y ? t.players.push(y) - 1 : null; t.pairs.push([ia, ib]);
+      });
+    }
+    if (t.players.length < 2) { alert('Add at least 2 players.'); return; }
+    if (t.players.length > 128) { alert('Maximum is 128 players.'); return; }
     db.brackets.unshift(t); save(); view = { name: 'bracket', id: t.id }; render(); window.scrollTo(0, 0);
   },
   match(el) { openMatch(el.dataset.key); },
@@ -297,13 +360,38 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'sName') view.setup.name = t.value;
-  else if (t.id === 'sText') { view.setup.text = t.value; const n = parsePlayers(t.value).length; $('#sCount').textContent = n + ' player' + (n === 1 ? '' : 's'); }
+  else if (t.dataset.sd != null) { view.setup.seeds[+t.dataset.sd] = t.value; $('#sCount').textContent = setupCount(); }
+  else if (t.dataset.pr != null) { view.setup.pairs[+t.dataset.pr][+t.dataset.ps] = t.value; $('#sCount').textContent = setupCount(); }
   else if (t.dataset.set != null && cur) {
     let v = t.value.replace(/\D/g, '').slice(0, 2); if (v !== t.value) t.value = v;
     cur.sets[+t.dataset.set][+t.dataset.side] = v; cur.wo = null; updateMatch();
   } else if (t.dataset.pl != null) {
     const cb = current(); cb.players[+t.dataset.pl] = t.value.trim() || ('Player ' + (+t.dataset.pl + 1)); save();
   }
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !view.setup) return;
+  const t = e.target, u = view.setup;
+  if (t.dataset.sd != null) {
+    e.preventDefault(); const i = +t.dataset.sd;
+    if (i === u.seeds.length - 1) { u.seeds.push(''); view.focus = `[data-sd="${i + 1}"]`; render(); }
+    else { const n = document.querySelector(`[data-sd="${i + 1}"]`); if (n) n.focus(); }
+  } else if (t.dataset.pr != null) {
+    e.preventDefault(); const i = +t.dataset.pr, sd = +t.dataset.ps;
+    if (sd === 0) document.querySelector(`[data-pr="${i}"][data-ps="1"]`).focus();
+    else if (i === u.pairs.length - 1) { u.pairs.push(['', '']); view.focus = `[data-pr="${i + 1}"][data-ps="0"]`; render(); }
+    else document.querySelector(`[data-pr="${i + 1}"][data-ps="0"]`).focus();
+  }
+});
+document.addEventListener('paste', e => {
+  const t = e.target; if (t.dataset.sd == null || !view.setup) return;
+  const txt = (e.clipboardData || window.clipboardData).getData('text');
+  if (!/\n/.test(txt)) return;
+  e.preventDefault();
+  const lines = txt.split(/\r?\n/).map(x => x.trim()).filter(Boolean); if (!lines.length) return;
+  const u = view.setup, i = +t.dataset.sd, replace = !u.seeds[i].trim();
+  u.seeds.splice(replace ? i : i + 1, replace ? 1 : 0, ...lines);
+  view.focus = `[data-sd="${(replace ? i : i + 1) + lines.length - 1}"]`; render();
 });
 $('#importFile').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;

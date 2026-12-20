@@ -119,6 +119,13 @@ button.x{padding:0;min-height:44px;width:44px;background:#f3f5f3;color:var(--mut
 .stbl table{width:100%;border-collapse:collapse;font-size:15px}.stbl th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);text-align:right;padding:10px 8px;white-space:nowrap}
 .stbl td{text-align:right;padding:12px 8px;border-top:1px solid #edf0ed;white-space:nowrap}.stbl th:first-child,.stbl td.pname{text-align:left;padding-left:14px;font-weight:600;white-space:normal}
 .stbl th:last-child,.stbl td:last-child{padding-right:14px}.stbl tr[data-a]{cursor:pointer}.stbl tr[data-a]:active{background:#f1f5f1}
+.consol{margin-top:34px;padding-top:6px;border-top:2px dashed #cfd8d1}
+.consol h3.ch{margin:12px 0 8px;font-size:17px}
+.consol .hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.consol .hd h3{margin:0;flex:1;min-width:0}
+.copt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin-bottom:10px;padding:14px 16px;background:#f3f5f3}
+.copt.on{background:var(--green);color:#fff}.copt small{display:block;opacity:.75;font-size:13px;margin-top:2px}
+.copt .ck{font-size:22px;width:26px;text-align:center}
 @media print{header,.bar,.tap,button{display:none!important}}
 </style>
 </head>
@@ -555,13 +562,59 @@ function rrHtml(t) {
   } else {
     const po = playoffInfo(t), bt = build(t); canEdit = true;
     body = (bt.champion != null ? `<div class="champ">🏆 Champion: ${esc(t.players[bt.champion])}</div>` : '') +
-      `<div class="hint" style="margin:0 0 8px">Top ${t.advance} from each group advance. Numbers show playoff seeds: group winners first, then runners-up, ranked by win percentage.</div><div class="bracket">${tbColHtml(t, st)}${colsHtml(t, bt, po.info)}</div>`;
+      `<div class="hint" style="margin:0 0 8px">Top ${t.advance} from each group advance. Numbers show playoff seeds: group winners first, then runners-up, ranked by win percentage.</div><div class="bracket">${tbColHtml(t, st)}${colsHtml(t, bt, po.info)}</div>` + consolHtml(t);
   }
   const label = !st.complete ? ' 🔒' : !st.ready ? ' (tiebreakers)' : '';
   return `<h2 class="pt">${esc(t.name)}</h2>${barHtml(t, '', canEdit && tab === 'po')}
     ${view.edit ? '' : `<div class="seg tabs"><button data-a="tab" data-v="groups" class="${tab === 'groups' ? 'on' : ''}">Groups (${st.done}/${st.total})</button><button data-a="tab" data-v="po" class="${tab === 'po' ? 'on' : ''}">Playoffs${label}</button></div>`}
     <div style="margin-top:14px">${body}</div>`;
 }
+/* ---------- consolation brackets: the losers of one round play on in their own bracket ---------- */
+const realMatches = (bt, r) => bt.rounds[r].filter(m => !(m.a.bye || m.b.bye));
+const consolRounds = bt => Array.from({ length: Math.max(0, bt.R - 1) }, (_, r) => r).filter(r => realMatches(bt, r).length >= 2);
+const consolName = (bt, r) => r === bt.R - 2 ? 'Third-place match' : roundName(bt.R, r) + ' consolation';
+function consolBuild(t, bt, r) {
+  const real = realMatches(bt, r), players = t.players.slice(), unk = new Set();
+  const ids = real.map(m => {
+    if (m.winner != null) return m.winner === m.a.p ? m.b.p : m.a.p;
+    players.push('Loser of match ' + (m.i + 1)); unk.add(players.length - 1); return players.length - 1;
+  });
+  const n = ids.length; let P = 1; while (P < n) P *= 2;
+  const results = new Proxy({}, { get: (_, k) => t.results['c' + r + ':' + k] });
+  const ct = { mode: 'seed', sets: t.sets, players, seeded: 0, results, unk, draw: seedOrder(P).map(sd => sd <= n ? ids[sd - 1] : null) };
+  const cbt = build(ct);
+  cbt.rounds.forEach(rr => rr.forEach(m => {
+    if ((m.a.p != null && unk.has(m.a.p)) || (m.b.p != null && unk.has(m.b.p))) m.ready = false;
+    m.key = 'c' + r + ':' + m.key;
+  }));
+  return { ct, cbt, n, known: n - unk.size };
+}
+function consolList(t) {
+  const bt = t.type === 'rr' ? (rrStatus(t).ready ? build(t) : null) : build(t);
+  if (!bt) return { bt: null, items: [] };
+  const ok = new Set(consolRounds(bt));
+  return { bt, items: (t.consol || []).filter(r => ok.has(r)).sort((a, b) => a - b).map(r => Object.assign({ r }, consolBuild(t, bt, r))) };
+}
+function consolHtml(t) {
+  if (view.edit) return '';
+  const { bt, items } = consolList(t); if (!bt) return '';
+  const can = consolRounds(bt).length > 0;
+  return items.map(c => `<div class="consol"><div class="hd"><h3 class="ch">${consolName(bt, c.r)}</h3><button class="sm danger" data-a="rmConsol" data-r="${c.r}">Remove</button></div>
+    <div class="hint" style="margin:0 0 8px">${c.n} players who lost in the ${roundName(bt.R, c.r)} · ${c.known} of ${c.n} decided so far</div>
+    ${c.cbt.champion != null ? `<div class="champ">🏅 ${c.cbt.R === 1 && c.r === bt.R - 2 ? 'Third place' : 'Consolation champion'}: ${esc(c.ct.players[c.cbt.champion])}</div>` : ''}
+    <div class="bracket">${colsHtml(c.ct, c.cbt, null)}</div></div>`).join('') +
+    (can ? `<div class="consol"><button class="sm" data-a="consolModal">+ Add consolation bracket</button><div class="hint">Players who lose a round get one more bracket to play in.</div></div>` : '');
+}
+function consolModal() {
+  const t = current(), { bt } = consolList(t); if (!bt) return;
+  $('#modal').innerHTML = `<div class="overlay" data-a="closeOut"><div class="sheet"><h2>Consolation brackets</h2>
+  <p class="hint" style="margin-top:0">Pick a round. Everyone who loses in that round plays in a separate bracket against the other losers from it.</p>
+  ${consolRounds(bt).map(r => { const on = (t.consol || []).includes(r), n = realMatches(bt, r).length;
+    return `<button class="copt ${on ? 'on' : ''}" data-a="toggleConsol" data-r="${r}"><span class="ck">${on ? '✓' : '+'}</span><span>${consolName(bt, r)}<small>${n} players · losers of the ${roundName(bt.R, r)}</small></span></button>`; }).join('')}
+  <button class="primary" data-a="closeModal" style="width:100%;margin-top:4px">Done</button></div></div>`;
+}
+const hasConsolScores = (t, r) => Object.keys(t.results).some(k => k.startsWith('c' + r + ':'));
+
 function bracketHtml() {
   const t = current(); if (!t) { view = { name: 'home' }; return homeHtml(); }
   setHeader(true);
@@ -570,7 +623,7 @@ function bracketHtml() {
   const cols = colsHtml(t, bt);
   return `<h2 class="pt">${esc(t.name)}</h2>${barHtml(t, view.edit ? '' : `<span class="hint" style="margin:0 0 0 auto">${bt.done} of ${bt.total} matches played · tap a match to enter scores</span>`, true)}
     ${bt.champion != null ? `<div class="champ">🏆 Champion: ${esc(t.players[bt.champion])}</div>` : ''}
-    <div class="bracket">${cols}</div>`;
+    <div class="bracket">${cols}</div>${consolHtml(t)}`;
 }
 function render() {
   const sc = $('.bracket'), sl = sc ? sc.scrollLeft : 0, sy = window.scrollY;
@@ -586,7 +639,10 @@ function render() {
 function openMatch(key) {
   const t = current(); let ma, mb, title;
   const isTB = key.startsWith('tb-');
-  if (isTB) {
+  if (/^c\d+:/.test(key)) {
+    const r = +key.slice(1).split(':')[0], mb0 = consolList(t), c = mb0.items.find(x => x.r === r), m0 = c.cbt.rounds.flat().find(x => x.key === key);
+    ma = m0.a.p; mb = m0.b.p; title = consolName(mb0.bt, r) + ' · ' + roundName(c.cbt.R, m0.r);
+  } else if (isTB) {
     const [, g, w, r, i] = key.split('-'), tb = standings(t, +g).tbs.find(x => x.w === +w), m = tb.rounds[+r][+i];
     ma = m.a.p; mb = m.b.p; title = 'Group ' + letter(+g) + ' tiebreaker';
   } else if (key.startsWith('rr-')) { const [, g, x, y] = key.split('-'); ma = +x; mb = +y; title = 'Group ' + letter(+g); }
@@ -652,7 +708,11 @@ const isRealName = n => !!nkey(n) && !/^player \d+$/i.test(String(n).trim()) && 
 // every played match in one bracket: { a, b, winner, sets, wo, label }
 function playedMatches(t) {
   const out = [], push = (m, label) => { if (m.a.p != null && m.b.p != null && m.winner != null) out.push({ a: m.a.p, b: m.b.p, winner: m.winner, sets: m.sets, wo: m.wo, label }); };
-  const ko = () => { const bt = build(t); bt.rounds.forEach((rr, r) => rr.forEach(m => push(m, roundName(bt.R, r)))); return bt; };
+  const ko = () => {
+    const bt = build(t); bt.rounds.forEach((rr, r) => rr.forEach(m => push(m, roundName(bt.R, r))));
+    consolList(t).items.forEach(c => c.cbt.rounds.forEach((rr, r2) => rr.forEach(m => push(m, consolName(bt, c.r) + ' · ' + roundName(c.cbt.R, r2)))));
+    return bt;
+  };
   if (t.type !== 'rr') return { ms: out, bt: ko() };
   t.groups.forEach((_, g) => { groupMatches(t, g).forEach(m => push(m, 'Group ' + letter(g))); standings(t, g).tbs.forEach(tb => tb.rounds.forEach(rr => rr.forEach(m => push(m, 'Group ' + letter(g) + ' tiebreaker')))); });
   const st = rrStatus(t); return { ms: out, bt: st.ready ? ko() : null, st };
@@ -856,6 +916,21 @@ const actions = {
   players() { playersModal(); },
   reset() { if (confirm('Clear ALL scores in this bracket? Players stay.')) { current().results = {}; save(); render(); } },
   del() { if (confirm('Delete this whole bracket? This can’t be undone.')) { db.brackets = db.brackets.filter(b => b.id !== view.id); save(); view = { name: 'home' }; render(); } },
+  consolModal() { consolModal(); },
+  toggleConsol(el) {
+    const t = current(), r = +el.dataset.r, on = (t.consol || []).includes(r);
+    if (on) {
+      if (hasConsolScores(t, r) && !confirm('Remove this consolation bracket and its scores?')) return;
+      t.consol = t.consol.filter(x => x !== r); Object.keys(t.results).forEach(k => { if (k.startsWith('c' + r + ':')) delete t.results[k]; });
+    } else t.consol = (t.consol || []).concat(r);
+    save(); consolModal();
+  },
+  rmConsol(el) {
+    const t = current(), r = +el.dataset.r;
+    if (!confirm(hasConsolScores(t, r) ? 'Remove this consolation bracket and its scores?' : 'Remove this consolation bracket?')) return;
+    t.consol = (t.consol || []).filter(x => x !== r); Object.keys(t.results).forEach(k => { if (k.startsWith('c' + r + ':')) delete t.results[k]; });
+    save(); render();
+  },
   share() { shareModal(); },
   sort(el) { view.sort = el.dataset.v; $('#statList').innerHTML = statRowsHtml($('#statQ').value); },
   stats() { view = { name: 'stats', q: '', sort: view.sort }; render(); window.scrollTo(0, 0); },
